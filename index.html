@@ -553,7 +553,13 @@
           </div>
           <p class="small-note" id="list-summary" style="margin-top:0;margin-bottom:8px;font-weight:700;"></p>
           <div id="map-preview" class="map-box" style="margin-bottom:8px;"></div>
-          <p class="small-note" style="margin-top:0;margin-bottom:10px;">Flechas negras sobre el trazado: sentido de marcha (ida y vuelta).</p>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <p class="small-note" style="margin:0;">Flechas negras: sentido de marcha.</p>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:800;color:var(--ink);cursor:pointer;user-select:none;">
+              <input type="checkbox" id="chk-wind-arrows-preview" checked style="width:16px;height:16px;accent-color:var(--strava);cursor:pointer;" />
+              <span>Flechas de viento</span>
+            </label>
+          </div>
           <div class="card-title" style="font-size:0.71rem;margin-bottom:6px;">
             <span>Perfil de elevación real</span>
             <span id="preview-elev-stats" style="color:var(--strava);font-weight:800;"></span>
@@ -584,7 +590,13 @@
             <span>Trazado y flechas de viento</span>
           </div>
           <div id="map-selected" class="map-box"></div>
-          <p class="small-note">Las flechas negras sobre la ruta indican el sentido de avance desde la salida.</p>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap;">
+            <p class="small-note" style="margin:0;">Flechas negras: sentido de avance desde salida.</p>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:800;color:var(--ink);cursor:pointer;user-select:none;">
+              <input type="checkbox" id="chk-wind-arrows-selected" checked style="width:16px;height:16px;accent-color:var(--strava);cursor:pointer;" />
+              <span>Flechas de viento</span>
+            </label>
+          </div>
         </div>
 
         <div class="card">
@@ -638,6 +650,7 @@
         candidates: [],
         previewIdx: 0,
         selectedRoute: null,
+        showWindArrows: true,
         calcCount: 0
       };
 
@@ -1309,7 +1322,7 @@
         const totalPts = route.coords.length;
         const numArrows = 10;
 
-        // Flechas negras sobre la línea indicando el SENTIDO DE MARCHA (ida y vuelta, o bucle circular)
+        // 1) Flechas negras sobre la línea indicando el SENTIDO DE MARCHA (ida y vuelta, o bucle circular)
         for (let a = 1; a <= numArrows; a++) {
           const idx = Math.min(totalPts - 2, Math.max(1, Math.floor((a / (numArrows + 1)) * (totalPts - 1))));
           const nextIdx = Math.min(totalPts - 1, idx + 1);
@@ -1331,7 +1344,36 @@
           L.marker([lat1, lon1], { icon, interactive: false }).addTo(targetLayer);
         }
 
-        // Indicador de SALIDA en el primer tramo de marcha
+        // 2) Flechas finas de DIRECCIÓN DEL VIENTO (solo si está activado el tic)
+        if (state.showWindArrows) {
+          const startDec = parseStartHourDecimal();
+          const speedKmh = Math.max(8, state.avgSpeed);
+          const numWindArrows = 6;
+          for (let w = 1; w <= numWindArrows; w++) {
+            const wIdx = Math.min(totalPts - 1, Math.max(1, Math.floor((w / (numWindArrows + 1)) * totalPts)));
+            const [wLat, wLon] = route.coords[wIdx];
+            const kmHere = route.cumKm[wIdx] || 0;
+            const windHere = getWindAtHour(startDec + (kmHere / speedKmh));
+            const windRot = Math.round(windHere.blowsTo);
+
+            // Desplazamos ligeramente la flecha fina del viento para no tapar la flecha negra de marcha
+            const [aLat, aLon] = destinationPoint(wLat, wLon, 0.35, (windRot + 90) % 360);
+            const windIcon = L.divIcon({
+              className: '',
+              html: `<div class="thin-wind-arrow" style="transform:rotate(${windRot}deg);opacity:0.85;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="20" x2="12" y2="4"/>
+                  <polyline points="7 9 12 4 17 9"/>
+                </svg>
+              </div>`,
+              iconSize: [22, 22],
+              iconAnchor: [11, 11]
+            });
+            L.marker([aLat, aLon], { icon: windIcon, interactive: false }).addTo(targetLayer);
+          }
+        }
+
+        // 3) Indicador de SALIDA en el primer tramo de marcha
         const outIdx = Math.min(totalPts - 2, Math.max(1, Math.floor(totalPts * 0.06)));
         const [sLat, sLon] = route.coords[0];
         const [oLat, oLon] = route.coords[outIdx];
@@ -1618,6 +1660,18 @@
           document.getElementById('routes-list-container').innerHTML = '';
           showView('view-config');
         });
+        const syncWindArrowsToggle = (checked) => {
+          state.showWindArrows = Boolean(checked);
+          const chkPrev = document.getElementById('chk-wind-arrows-preview');
+          const chkSel = document.getElementById('chk-wind-arrows-selected');
+          if (chkPrev) chkPrev.checked = state.showWindArrows;
+          if (chkSel) chkSel.checked = state.showWindArrows;
+          if (state.candidates.length > 0) drawPreviewRoute();
+          if (state.selectedRoute) drawSelectedRoute();
+        };
+        document.getElementById('chk-wind-arrows-preview').addEventListener('change', e => syncWindArrowsToggle(e.target.checked));
+        document.getElementById('chk-wind-arrows-selected').addEventListener('change', e => syncWindArrowsToggle(e.target.checked));
+
         document.getElementById('btn-change-route').addEventListener('click', () => showView('view-list'));
         document.getElementById('btn-generate-gpx').addEventListener('click', generateAndDownloadGpx);
       }
