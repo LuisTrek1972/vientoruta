@@ -1,0 +1,10 @@
+{
+  "name": "VientoRuta — Planificador Ciclista",
+  "short_name": "VientoRuta",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f7fa",
+  "theme_color": "#fc4c02",
+  "orientation": "portrait"
+}

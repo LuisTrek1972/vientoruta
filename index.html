@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VientoRuta — Planificador Ciclista</title>
+  <meta name="theme-color" content="#FC4C02" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="VientoRuta" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --desk-bg: #18181b;
+      --app-bg: #f7f7fa;
+      --card: #ffffff;
+      --ink: #242428;
+      --ink-soft: #494950;
+      --muted: #6d6d78;
+      --strava: #fc4c02;
+      --strava-dark: #e34402;
+      --strava-soft: #fff4ef;
+      --strava-border: #ffd2bf;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+      --warn-ink: #92400e;
+      --danger-bg: #fef2f2;
+      --danger-border: #ef4444;
+      --danger-ink: #991b1b;
+      --ok-bg: #ecfdf5;
+      --ok-ink: #065f46;
+      --border: #e6e6eb;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--desk-bg);
+      color: var(--ink);
+      line-height: 1.4;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 16px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 420px;
+      background: var(--app-bg);
+      border-radius: 28px;
+      overflow: hidden;
+      border: 6px solid #27272a;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 24px;
+    }
+
+    @media (max-width: 520px) {
+      body { padding: 0; background: var(--app-bg); }
+      .phone-frame {
+        max-width: 100%;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        min-height: 100vh;
+      }
+    }
+
+    header {
+      background: #ffffff;
+      color: var(--ink);
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .brand-left { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: var(--strava);
+      color: #fff;
+      display: grid; place-items: center;
+      font-weight: 900; font-size: 16px; letter-spacing: -0.5px;
+      flex-shrink: 0;
+    }
+    header h1 {
+      font-size: 1.05rem;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    header p { font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+
+    .container { padding: 10px 12px; flex: 1; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-soft);
+      margin-bottom: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .wind-hero {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .wind-stat {
+      background: #ffffff;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .wind-stat .lbl {
+      font-size: 0.65rem;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .wind-stat .val {
+      font-size: 1.12rem;
+      font-weight: 900;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      letter-spacing: -0.02em;
+    }
+    .arrow-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--strava-soft);
+      color: var(--strava);
+      flex-shrink: 0;
+    }
+    .arrow-icon { display: inline-flex; transition: transform 0.25s ease; }
+
+    .stack-1 { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    label.field-lbl {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    select, input[type="time"], input[type="number"] {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #d4d4dc;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      background: #fff;
+      color: var(--ink);
+    }
+    select:focus, input:focus { outline: none; border-color: var(--strava); }
+
+    .seg-group { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .seg-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .seg-btn {
+      padding: 10px 6px;
+      border: 1px solid #d4d4dc;
+      border-radius: 8px;
+      background: #fff;
+      font-weight: 800;
+      font-size: 0.75rem;
+      color: var(--ink-soft);
+      cursor: pointer;
+      text-align: center;
+      touch-action: manipulation;
+      user-select: none;
+    }
+    .seg-btn.active {
+      background: var(--strava-soft);
+      border-color: var(--strava);
+      color: var(--strava);
+    }
+
+    .km-box {
+      background: var(--app-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 12px;
+      margin-bottom: 14px;
+    }
+    .km-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .km-badge {
+      background: var(--ink);
+      color: #fff;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-weight: 900;
+      font-size: 0.95rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--strava); cursor: pointer; height: 26px; }
+    .km-scale { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted); font-weight: 700; }
+
+    .loc-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .loc-coords { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-weight: 800;
+      font-size: 0.82rem;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      touch-action: manipulation;
+      user-select: none;
+    }
+    .btn:disabled { opacity: 0.65; cursor: wait; }
+    .btn-primary {
+      background: var(--strava);
+      color: #fff;
+      width: 100%;
+      padding: 13px 16px;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--strava-dark); }
+    .btn-secondary { background: #ededf2; color: var(--ink); }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid #d4d4dc; }
+    .btn-gpx {
+      background: var(--strava);
+      color: #fff;
+      width: 100%;
+      padding: 13px 16px;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+    }
+
+    .map-box {
+      width: 100%;
+      height: 230px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      z-index: 1;
+      background: #e2e8f0;
+    }
+
+    .route-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px;
+      margin-bottom: 10px;
+      background: #fff;
+    }
+    .route-card.previewing {
+      border: 1.5px solid var(--strava);
+      box-shadow: 0 4px 12px rgba(252, 76, 2, 0.08);
+    }
+    .route-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .route-title { font-weight: 800; font-size: 0.94rem; color: var(--ink); line-height: 1.25; }
+    .pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.69rem;
+      font-weight: 800;
+      background: var(--strava-soft);
+      color: var(--strava);
+      border: 1px solid var(--strava-border);
+      white-space: nowrap;
+    }
+
+    .strava-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 8px 0;
+      margin-bottom: 8px;
+      border-top: 1px solid var(--app-bg);
+      border-bottom: 1px solid var(--app-bg);
+    }
+    .metric-item { display: flex; flex-direction: column; }
+    .metric-lbl { font-size: 0.63rem; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    .metric-val { font-size: 0.96rem; font-weight: 900; color: var(--ink); }
+
+    .wind-breakdown {
+      display: flex;
+      gap: 8px;
+      font-size: 0.71rem;
+      color: var(--ink-soft);
+      font-weight: 700;
+      margin-bottom: 9px;
+      flex-wrap: wrap;
+    }
+
+    .route-actions { display: flex; gap: 8px; }
+    .route-actions .btn { flex: 1; }
+
+    .selected-banner {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--strava);
+      color: var(--ink);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .selected-kicker {
+      font-size: 0.67rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--strava);
+      margin-bottom: 2px;
+    }
+    .selected-banner h2 { font-size: 1.1rem; font-weight: 900; letter-spacing: -0.02em; }
+    .selected-banner p { font-size: 0.77rem; color: var(--muted); margin-top: 4px; font-weight: 600; }
+
+    .alerts-list { display: flex; flex-direction: column; gap: 7px; }
+    .alert-item { padding: 9px 11px; border-radius: 8px; font-size: 0.79rem; font-weight: 600; border-left: 3px solid; }
+    .alert-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-ink); }
+    .alert-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
+    .alert-ok { background: var(--ok-bg); border-color: #10b981; color: var(--ok-ink); }
+
+    canvas.profile-canvas {
+      width: 100%;
+      height: 160px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #ffffff;
+      display: block;
+    }
+
+    .thin-wind-arrow {
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .thin-wind-arrow svg {
+      filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.95));
+    }
+
+    .loading-status {
+      text-align: center;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--strava);
+      margin-top: 8px;
+      min-height: 18px;
+    }
+
+    .loc-msg {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--strava);
+      margin-bottom: 6px;
+      display: none;
+    }
+
+    .small-note { font-size: 0.72rem; color: var(--muted); margin-top: 5px; }
+  </style>
+</head>
+<body>
+  <div class="phone-frame">
+    <header>
+      <div class="brand">
+        <div class="brand-left">
+          <div class="brand-badge">VR</div>
+          <div>
+            <h1>VientoRuta</h1>
+            <p id="header-status">Rutas reales con viento a favor</p>
+          </div>
+        </div>
+        <span id="wind-source-tag" class="pill">Open-Meteo</span>
+      </div>
+    </header>
+
+    <div class="container">
+      <!-- VISTA 1: CONFIGURACIÓN -->
+      <section id="view-config" class="view active">
+        <div class="card">
+          <div class="card-title">
+            <span>1. Previsión de viento</span>
+            <span id="wind-hour-badge" style="color:var(--strava);font-weight:900;">08:00 h</span>
+          </div>
+
+          <div class="wind-hero">
+            <div class="wind-stat">
+              <span class="lbl">Sopla hacia</span>
+              <span class="val">
+                <span class="arrow-badge">
+                  <span id="wind-arrow" class="arrow-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="4"/><polyline points="6 10 12 4 18 10"/></svg>
+                  </span>
+                </span>
+                <span id="wind-dir-txt">--</span>
+              </span>
+            </div>
+            <div class="wind-stat">
+              <span class="lbl">Viento medio</span>
+              <span class="val" id="wind-speed-txt">-- km/h</span>
+            </div>
+            <div class="wind-stat">
+              <span class="lbl">Rachas máx.</span>
+              <span class="val" id="wind-gusts-txt">-- km/h</span>
+            </div>
+            <div class="wind-stat">
+              <span class="lbl">Prob. lluvia</span>
+              <span class="val" id="wind-rain-txt">--%</span>
+            </div>
+          </div>
+
+          <div class="stack-1">
+            <div>
+              <label class="field-lbl" for="sel-day">Día de salida (máx. 3 días)</label>
+              <select id="sel-day">
+                <option value="0" selected>Hoy</option>
+                <option value="1">Mañana</option>
+                <option value="2">Pasado mañana</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <div>
+                <label class="field-lbl" for="sel-time">Hora salida</label>
+                <input type="time" id="sel-time" value="08:30" />
+              </div>
+              <div>
+                <label class="field-lbl" for="sel-speed">Media est. (km/h)</label>
+                <input type="number" id="sel-speed" min="8" max="45" step="0.5" value="24" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>2. Punto de inicio</span>
+            <span class="loc-coords" id="loc-coords">40.4168, -3.7038</span>
+          </div>
+          <div class="loc-bar">
+            <button type="button" class="btn btn-secondary" id="btn-use-location" style="width:100%;">
+              📍 Usar mi ubicación actual
+            </button>
+          </div>
+          <div id="loc-msg" class="loc-msg"></div>
+          <div id="map-config" class="map-box"></div>
+          <p class="small-note">Toca el mapa o arrastra el punto naranja para fijar la salida.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>3. Parámetros de ruta</span>
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">Deporte / Modalidad</label>
+            <div class="seg-group" id="group-mode">
+              <button type="button" class="seg-btn active" data-val="CARRETERA">🚴 CARRETERA</button>
+              <button type="button" class="seg-btn" data-val="MTB">🚵 MTB</button>
+            </div>
+            <p class="small-note" id="mode-hint">Carretera: vías asfaltadas secundarias evitando principales.</p>
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <label class="field-lbl">Formato</label>
+            <div class="seg-group" id="group-type">
+              <button type="button" class="seg-btn active" data-val="CIRCULAR">🔄 CIRCULAR</button>
+              <button type="button" class="seg-btn" data-val="I/V">↔️ IDA Y VUELTA</button>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-lbl">Desnivel preferido</label>
+            <div class="seg-group cols-3" id="group-terrain">
+              <button type="button" class="seg-btn" data-val="CON SUBIDAS">⛰️ SUBIDAS</button>
+              <button type="button" class="seg-btn active" data-val="MIXTO">〰️ MIXTO</button>
+              <button type="button" class="seg-btn" data-val="LLANO">➡️ LLANO</button>
+            </div>
+          </div>
+
+          <div class="km-box">
+            <div class="km-head">
+              <label class="field-lbl" for="slider-km" style="margin:0;">Distancia objetivo (±5 km)</label>
+              <span class="km-badge" id="slider-km-val">55 km</span>
+            </div>
+            <input type="range" id="slider-km" min="15" max="150" step="5" value="55" />
+            <div class="km-scale">
+              <span>15 km</span>
+              <span>50 km</span>
+              <span>100 km</span>
+              <span>150 km</span>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-primary" id="btn-calc-routes">
+            Calcular rutas con viento a favor
+          </button>
+          <div id="calc-status" class="loading-status"></div>
+        </div>
+      </section>
+
+      <!-- VISTA 2: LISTADO Y PREVISUALIZACIÓN -->
+      <section id="view-list" class="view">
+        <div class="card">
+          <div class="card-title">
+            <span>Opciones calculadas</span>
+            <button type="button" class="btn btn-secondary" id="btn-back-config" style="padding:6px 10px;font-size:0.74rem;">← Ajustes</button>
+          </div>
+          <p class="small-note" id="list-summary" style="margin-top:0;margin-bottom:8px;font-weight:700;"></p>
+          <div id="map-preview" class="map-box" style="margin-bottom:8px;"></div>
+          <p class="small-note" style="margin-top:0;margin-bottom:10px;">Flechas finas: dirección hacia donde empuja el viento en cada tramo.</p>
+          <div class="card-title" style="font-size:0.71rem;margin-bottom:6px;">
+            <span>Perfil de elevación real</span>
+            <span id="preview-elev-stats" style="color:var(--strava);font-weight:800;"></span>
+          </div>
+          <canvas id="canvas-preview" class="profile-canvas"></canvas>
+        </div>
+
+        <div id="routes-list-container"></div>
+      </section>
+
+      <!-- VISTA 3: RUTA SELECCIONADA Y GPX -->
+      <section id="view-selected" class="view">
+        <div class="selected-banner">
+          <div class="selected-kicker" id="selected-kicker">RUTA LISTA PARA GARMIN</div>
+          <h2 id="selected-title">CARRETERA · CIRCULAR · 55 km</h2>
+          <p id="selected-subtitle">Salida --:-- · Llegada estimada --:--</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Alertas meteorológicas y luz</span>
+          </div>
+          <div id="selected-alerts" class="alerts-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Trazado y flechas de viento</span>
+          </div>
+          <div id="map-selected" class="map-box"></div>
+          <p class="small-note">Las flechas finas muestran la dirección del viento en la hora estimada de paso.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Altimetría real</span>
+            <span id="selected-elev-summary" style="color:var(--strava);font-weight:800;"></span>
+          </div>
+          <canvas id="canvas-selected" class="profile-canvas"></canvas>
+        </div>
+
+        <div class="card">
+          <button type="button" class="btn btn-gpx" id="btn-generate-gpx">
+            Descargar archivo .GPX
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-change-route" style="width:100%;margin-top:8px;">
+            ← Ver otras opciones de ruta
+          </button>
+          <p class="small-note">Compatible con Garmin Edge, Garmin Connect y Strava Routes.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    function startApp() {
+      'use strict';
+
+      const state = {
+        lat: 40.4168,
+        lon: -3.7038,
+        dayOffset: 0,
+        startTime: '08:30',
+        avgSpeed: 24,
+        targetKm: 55,
+        mode: 'CARRETERA',
+        routeType: 'CIRCULAR',
+        terrain: 'MIXTO',
+        forecast: {
+          windSpeed: 16,
+          windGusts: 26,
+          windDirection: 270,
+          rainProb: 10,
+          precipitation: 0,
+          sunsetHour: 17.6,
+          hourlyWindSpeed: [],
+          hourlyWindDir: [],
+          hourlyWindGusts: [],
+          source: 'Estimado'
+        },
+        candidates: [],
+        previewIdx: 0,
+        selectedRoute: null,
+        calcCount: 0
+      };
+
+      let mapConfig = null, markerConfig = null;
+      let mapPreview = null, layerPreviewRoute = null, layerPreviewWind = null;
+      let mapSelected = null, layerSelectedRoute = null, layerSelectedWind = null;
+
+      function degToCompass(deg) {
+        const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+        const idx = Math.round(((deg % 360) + 360) % 360 / 22.5) % 16;
+        return dirs[idx];
+      }
+
+      function windBlowsToDeg(fromDeg) { return (fromDeg + 180) % 360; }
+
+      function bearingDeg(lat1, lon1, lat2, lon2) {
+        const toRad = d => d * Math.PI / 180;
+        const toDeg = r => r * 180 / Math.PI;
+        const dLon = toRad(lon2 - lon1);
+        const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+        const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                  Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+        return (toDeg(Math.atan2(y, x)) + 360) % 360;
+      }
+
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const R = 6371;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                  Math.sin(dLon / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function destinationPoint(lat, lon, distanceKm, bearing) {
+        const R = 6371;
+        const brng = bearing * Math.PI / 180;
+        const lat1 = lat * Math.PI / 180;
+        const lon1 = lon * Math.PI / 180;
+        const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distanceKm / R) +
+                               Math.cos(lat1) * Math.sin(distanceKm / R) * Math.cos(brng));
+        const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(distanceKm / R) * Math.cos(lat1),
+                                     Math.cos(distanceKm / R) - Math.sin(lat1) * Math.sin(lat2));
+        return [lat2 * 180 / Math.PI, lon2 * 180 / Math.PI];
+      }
+
+      function formatHoursToClock(totalHours) {
+        const wrapped = ((totalHours % 24) + 24) % 24;
+        const h = Math.floor(wrapped);
+        const m = Math.round((wrapped - h) * 60);
+        const hh = m === 60 ? (h + 1) % 24 : h;
+        const mm = m === 60 ? 0 : m;
+        return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+      }
+
+      function parseStartHourDecimal() {
+        const parts = (state.startTime || '08:30').split(':').map(Number);
+        return (parts[0] || 8) + ((parts[1] || 0) / 60);
+      }
+
+      function showView(viewId) {
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        document.getElementById(viewId).classList.add('active');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setTimeout(() => {
+          if (viewId === 'view-config' && mapConfig) mapConfig.invalidateSize();
+          if (viewId === 'view-list' && mapPreview) {
+            mapPreview.invalidateSize();
+            drawPreviewRoute();
+          }
+          if (viewId === 'view-selected' && mapSelected) {
+            mapSelected.invalidateSize();
+            drawSelectedRoute();
+          }
+        }, 90);
+      }
+
+      function populateDaySelect() {
+        const sel = document.getElementById('sel-day');
+        if (!sel) return;
+        const names = ['Hoy', 'Mañana', 'Pasado mañana'];
+        const now = new Date();
+        for (let i = 0; i < 3; i++) {
+          const d = new Date(now.getTime() + i * 86400000);
+          const dayNum = d.getDate();
+          const monthNames = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+          const weekNames = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+          const label = `${names[i]} (${weekNames[d.getDay()]} ${dayNum} ${monthNames[d.getMonth()]})`;
+          if (sel.options[i]) {
+            sel.options[i].textContent = label;
+          } else {
+            const opt = document.createElement('option');
+            opt.value = String(i);
+            opt.textContent = label;
+            sel.appendChild(opt);
+          }
+        }
+        sel.value = String(state.dayOffset);
+      }
+
+      async function fetchWindForecast() {
+        const target = new Date(Date.now() + state.dayOffset * 86400000);
+        const yyyy = target.getFullYear();
+        const mm = String(target.getMonth() + 1).padStart(2, '0');
+        const dd = String(target.getDate()).padStart(2, '0');
+        const dateStr = `${yyyy}-${mm}-${dd}`;
+
+        const startDec = parseStartHourDecimal();
+        const targetHour = Math.min(23, Math.max(0, Math.floor(startDec)));
+        document.getElementById('wind-hour-badge').textContent = `${String(targetHour).padStart(2, '0')}:00 h`;
+
+        try {
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${state.lat.toFixed(4)}&longitude=${state.lon.toFixed(4)}&hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation_probability,precipitation&daily=sunset&timezone=auto&start_date=${dateStr}&end_date=${dateStr}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const h = data.hourly || {};
+          const idx = Math.min(targetHour, (h.wind_speed_10m || []).length - 1);
+          if (idx < 0) throw new Error('Sin datos');
+
+          state.forecast.hourlyWindSpeed = h.wind_speed_10m || [];
+          state.forecast.hourlyWindDir = h.wind_direction_10m || [];
+          state.forecast.hourlyWindGusts = h.wind_gusts_10m || [];
+
+          state.forecast.windSpeed = Math.round(h.wind_speed_10m[idx] ?? 15);
+          state.forecast.windGusts = Math.round(h.wind_gusts_10m[idx] ?? (state.forecast.windSpeed * 1.5));
+          state.forecast.windDirection = Math.round(h.wind_direction_10m[idx] ?? 270);
+          state.forecast.rainProb = Math.round((h.precipitation_probability && h.precipitation_probability[idx]) ?? 10);
+          state.forecast.precipitation = Number((h.precipitation && h.precipitation[idx]) ?? 0);
+
+          if (data.daily && data.daily.sunset && data.daily.sunset[0]) {
+            const sunParts = data.daily.sunset[0].split('T')[1]?.split(':').map(Number);
+            if (sunParts && sunParts.length >= 2) {
+              state.forecast.sunsetHour = sunParts[0] + sunParts[1] / 60;
+            }
+          }
+          state.forecast.source = 'Open-Meteo';
+        } catch (err) {
+          const baseDir = (Math.round(Math.abs(state.lat * 10 + state.lon * 7 + state.dayOffset * 35)) % 360);
+          state.forecast.windDirection = baseDir;
+          state.forecast.windSpeed = 14 + ((state.dayOffset * 3) % 10);
+          state.forecast.windGusts = state.forecast.windSpeed + 10;
+          state.forecast.rainProb = state.dayOffset === 1 ? 35 : 10;
+          state.forecast.precipitation = state.dayOffset === 1 ? 0.6 : 0;
+          state.forecast.sunsetHour = 17.5;
+          state.forecast.hourlyWindSpeed = Array(24).fill(state.forecast.windSpeed);
+          state.forecast.hourlyWindDir = Array(24).fill(baseDir);
+          state.forecast.hourlyWindGusts = Array(24).fill(state.forecast.windGusts);
+          state.forecast.source = 'Estimado';
+        }
+        renderWindHero();
+      }
+
+      function getWindAtHour(hourDecimal) {
+        const hIdx = Math.min(23, Math.max(0, Math.floor(hourDecimal)));
+        const dirFrom = state.forecast.hourlyWindDir[hIdx] ?? state.forecast.windDirection;
+        const speed = state.forecast.hourlyWindSpeed[hIdx] ?? state.forecast.windSpeed;
+        const gusts = state.forecast.hourlyWindGusts[hIdx] ?? state.forecast.windGusts;
+        return { dirFrom, blowsTo: windBlowsToDeg(dirFrom), speed, gusts };
+      }
+
+      function renderWindHero() {
+        const f = state.forecast;
+        const blowsTo = windBlowsToDeg(f.windDirection);
+        document.getElementById('wind-dir-txt').textContent = `${degToCompass(blowsTo)} (${Math.round(blowsTo)}°)`;
+        document.getElementById('wind-speed-txt').textContent = `${f.windSpeed} km/h`;
+        document.getElementById('wind-gusts-txt').textContent = `${f.windGusts} km/h`;
+        document.getElementById('wind-rain-txt').textContent = `${f.rainProb}%`;
+        document.getElementById('wind-source-tag').textContent = f.source;
+        document.getElementById('wind-arrow').style.transform = `rotate(${blowsTo}deg)`;
+      }
+
+      // Capa de teselas OpenStreetMap estándar (sin API key requerida)
+      function addTileLayer(mapInstance) {
+        if (!mapInstance || typeof window.L === 'undefined') return;
+        const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '© OpenStreetMap'
+        });
+        layer.on('tileerror', () => {
+          // Respaldo adicional si un espejo tarda o devuelve error
+          L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap © CARTO'
+          }).addTo(mapInstance);
+        });
+        layer.addTo(mapInstance);
+      }
+
+      function initMaps() {
+        if (typeof window.L === 'undefined') return;
+        try {
+          mapConfig = L.map('map-config').setView([state.lat, state.lon], 12);
+          addTileLayer(mapConfig);
+
+          const startIcon = L.divIcon({
+            className: '',
+            html: `<div style="width:18px;height:18px;background:#fc4c02;border:3px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>`,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9]
+          });
+
+          markerConfig = L.marker([state.lat, state.lon], { draggable: true, icon: startIcon }).addTo(mapConfig);
+          markerConfig.on('dragend', () => {
+            const pos = markerConfig.getLatLng();
+            setLocation(pos.lat, pos.lng, false);
+          });
+          mapConfig.on('click', e => {
+            setLocation(e.latlng.lat, e.latlng.lng, true);
+          });
+
+          mapPreview = L.map('map-preview').setView([state.lat, state.lon], 12);
+          addTileLayer(mapPreview);
+          layerPreviewRoute = L.layerGroup().addTo(mapPreview);
+          layerPreviewWind = L.layerGroup().addTo(mapPreview);
+
+          mapSelected = L.map('map-selected').setView([state.lat, state.lon], 12);
+          addTileLayer(mapSelected);
+          layerSelectedRoute = L.layerGroup().addTo(mapSelected);
+          layerSelectedWind = L.layerGroup().addTo(mapSelected);
+        } catch (e) {
+          console.warn('Mapa no inicializado:', e);
+        }
+        updateCoordsLabel();
+      }
+
+      function setLocation(lat, lon, moveMarker) {
+        state.lat = lat;
+        state.lon = lon;
+        if (moveMarker && markerConfig) markerConfig.setLatLng([lat, lon]);
+        if (mapConfig) mapConfig.setView([lat, lon], Math.max(mapConfig.getZoom(), 13));
+        updateCoordsLabel();
+        fetchWindForecast();
+      }
+
+      function updateCoordsLabel() {
+        document.getElementById('loc-coords').textContent =
+          `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}`;
+      }
+
+      function showLocMessage(text, isError) {
+        const el = document.getElementById('loc-msg');
+        el.textContent = text;
+        el.style.color = isError ? '#b91c1c' : '#065f46';
+        el.style.display = 'block';
+      }
+
+      function tryGeoPosition(options) {
+        return new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, options);
+        });
+      }
+
+      async function detectLocationWithFallback() {
+        const btn = document.getElementById('btn-use-location');
+        btn.disabled = true;
+        btn.textContent = '⏳ Buscando ubicación...';
+
+        // 1) Intentar GPS/ubicación del navegador (incluso si el visor reporta isSecureContext ambiguo)
+        if (navigator.geolocation) {
+          try {
+            const pos = await tryGeoPosition({
+              enableHighAccuracy: true,
+              timeout: 7000,
+              maximumAge: 30000
+            });
+            setLocation(pos.coords.latitude, pos.coords.longitude, true);
+            showLocMessage('📍 Ubicación GPS exacta aplicada.', false);
+            btn.disabled = false;
+            btn.textContent = '📍 Usar mi ubicación actual';
+            return;
+          } catch (highAccErr) {
+            // Reintentar con precisión estándar (red/WIFI/celda)
+            try {
+              const pos2 = await tryGeoPosition({
+                enableHighAccuracy: false,
+                timeout: 7000,
+                maximumAge: 120000
+              });
+              setLocation(pos2.coords.latitude, pos2.coords.longitude, true);
+              showLocMessage('📍 Ubicación obtenida por red/ubicación del dispositivo.', false);
+              btn.disabled = false;
+              btn.textContent = '📍 Usar mi ubicación actual';
+              return;
+            } catch (lowAccErr) {
+              // Continuar a respaldo IP o aviso específico
+            }
+          }
+        }
+
+        // 2) Respaldo por IP
+        try {
+          const res = await fetch('https://ipapi.co/json/');
+          if (res.ok) {
+            const data = await res.json();
+            if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+              setLocation(data.latitude, data.longitude, true);
+              showLocMessage(`📡 Ubicación aproximada por red (${data.city || 'zona detectada'}). Toca el mapa para afinar.`, false);
+              btn.disabled = false;
+              btn.textContent = '📍 Usar mi ubicación actual';
+              return;
+            }
+          }
+        } catch (ipErr) {}
+
+        const proto = window.location && window.location.protocol ? window.location.protocol : '';
+        if (proto === 'file:' || proto === 'content:') {
+          showLocMessage('⚠️ En archivos locales el móvil suele bloquear el GPS. Ábrelo desde un enlace HTTPS (p. ej. GitHub Pages) o toca el mapa.', true);
+        } else {
+          showLocMessage('⚠️ Activa la ubicación en el móvil y da permiso al navegador, o toca el mapa para fijar la salida.', true);
+        }
+        btn.disabled = false;
+        btn.textContent = '📍 Usar mi ubicación actual';
+      }
+
+      function pathLengthKm(coords) {
+        let total = 0;
+        for (let i = 1; i < coords.length; i++) {
+          total += haversineKm(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+        }
+        return total;
+      }
+
+      // Evalúa cuánto viento a favor se obtiene en el tramo de vuelta si giramos en sentido horario (+1) o antihorario (-1)
+      function scoreReturnTailwind(startLat, startLon, bearingOut, loopSide, radiusKm, startDec, speedKmh) {
+        const samples = 6;
+        let favScore = 0;
+        for (let s = 1; s <= samples; s++) {
+          const frac = s / (samples + 1);
+          // Punto aproximado en la segunda mitad (regreso hacia salida)
+          const returnAngle = (bearingOut + loopSide * (95 + frac * 75) + 360) % 360;
+          const pt = destinationPoint(startLat, startLon, radiusKm * (1 - frac * 0.65), returnAngle);
+          const segBrng = bearingDeg(pt[0], pt[1], startLat, startLon);
+          const passHour = startDec + ((frac * 0.5 * radiusKm * 2.5) / speedKmh);
+          const windNow = getWindAtHour(passHour);
+          const diffRad = ((segBrng - windNow.blowsTo) * Math.PI) / 180;
+          favScore += Math.cos(diffRad);
+        }
+        return favScore;
+      }
+
+      async function fetchRoutedWaypoints(waypointsLatLon) {
+        const coordsStr = waypointsLatLon.map(p => `${p[1].toFixed(5)},${p[0].toFixed(5)}`).join(';');
+        const profile = state.mode === 'MTB' ? 'foot' : 'bike';
+        const url = `https://router.project-osrm.org/route/v1/${profile}/${coordsStr}?overview=full&geometries=geojson`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6500);
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) throw new Error('OSRM HTTP ' + res.status);
+          const data = await res.json();
+          if (!data.routes || !data.routes[0] || !data.routes[0].geometry) throw new Error('Sin ruta');
+          const geom = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+          return { coords: geom, isRealRoad: true };
+        } catch (err) {
+          clearTimeout(timer);
+          return { coords: waypointsLatLon, isRealRoad: false };
+        }
+      }
+
+      async function fetchRealElevations(coords) {
+        const maxSamples = 95;
+        const step = Math.max(1, Math.ceil(coords.length / maxSamples));
+        const sampled = [];
+        for (let i = 0; i < coords.length; i += step) sampled.push(coords[i]);
+        if (sampled[sampled.length - 1] !== coords[coords.length - 1]) {
+          sampled.push(coords[coords.length - 1]);
+        }
+
+        const lats = sampled.map(p => p[0].toFixed(4)).join(',');
+        const lons = sampled.map(p => p[1].toFixed(4)).join(',');
+        const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5500);
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) throw new Error('Elev HTTP ' + res.status);
+          const data = await res.json();
+          if (!data.elevation || data.elevation.length !== sampled.length) throw new Error('Elevación inválida');
+
+          const fullElev = [];
+          for (let i = 0; i < coords.length; i++) {
+            const exactIdx = (i / Math.max(1, coords.length - 1)) * (sampled.length - 1);
+            const i0 = Math.floor(exactIdx);
+            const i1 = Math.min(sampled.length - 1, i0 + 1);
+            const t = exactIdx - i0;
+            const ele = data.elevation[i0] * (1 - t) + data.elevation[i1] * t;
+            fullElev.push(Math.round(ele));
+          }
+          return { altitudes: fullElev, isRealElev: true };
+        } catch (err) {
+          clearTimeout(timer);
+          const fallback = coords.map((_, i) => {
+            const frac = i / Math.max(1, coords.length - 1);
+            return Math.round(520 + Math.sin(frac * Math.PI * 2) * 85 + frac * 60);
+          });
+          return { altitudes: fallback, isRealElev: false };
+        }
+      }
+
+      function analyzeRouteWindAndStats(coords, altitudes) {
+        const cumKm = [0];
+        let tailwindKm = 0;
+        let crosswindKm = 0;
+        let headwindKm = 0;
+        let gainM = 0;
+        let maxWindGustOnRoute = state.forecast.windGusts;
+
+        const startDec = parseStartHourDecimal();
+        const speedKmh = Math.max(8, state.avgSpeed);
+
+        for (let i = 1; i < coords.length; i++) {
+          const segKm = haversineKm(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+          const distSoFar = cumKm[i - 1] + segKm;
+          cumKm.push(Number(distSoFar.toFixed(2)));
+
+          const eleDiff = altitudes[i] - altitudes[i - 1];
+          if (eleDiff > 0) gainM += eleDiff;
+
+          if (segKm > 0.002) {
+            const segBearing = bearingDeg(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+            const passHour = startDec + (distSoFar / speedKmh);
+            const windNow = getWindAtHour(passHour);
+            if (windNow.gusts > maxWindGustOnRoute) maxWindGustOnRoute = Math.round(windNow.gusts);
+
+            const diffRad = ((segBearing - windNow.blowsTo) * Math.PI) / 180;
+            const cosVal = Math.cos(diffRad);
+            if (cosVal >= 0.3) tailwindKm += segKm;
+            else if (cosVal <= -0.3) headwindKm += segKm;
+            else crosswindKm += segKm;
+          }
+        }
+
+        const totalKm = Math.max(0.1, cumKm[cumKm.length - 1]);
+        const tailwindPct = Math.round((tailwindKm / totalKm) * 100);
+        const crosswindPct = Math.round((crosswindKm / totalKm) * 100);
+        const headwindPct = Math.max(0, 100 - tailwindPct - crosswindPct);
+
+        return {
+          distanceKm: Math.round(totalKm),
+          gainM: Math.round(gainM),
+          cumKm,
+          tailwindPct,
+          crosswindPct,
+          headwindPct,
+          maxWindGustOnRoute
+        };
+      }
+
+      function makeWaypointsForPreset(bearingOut, loopSide, targetKm, isCircular) {
+        // Factor empírico de carretera/caminos para aproximar targetKm sin cortar geometría OSRM
+        const roadFactor = isCircular ? 1.34 : 1.24;
+        const budget = targetKm / roadFactor;
+
+        if (!isCircular) {
+          const halfLeg = budget / 2;
+          const midOut = destinationPoint(state.lat, state.lon, halfLeg * 0.5, bearingOut);
+          const turnPt = destinationPoint(state.lat, state.lon, halfLeg, bearingOut);
+          return [
+            [state.lat, state.lon],
+            midOut,
+            turnPt,
+            midOut,
+            [state.lat, state.lon]
+          ];
+        }
+
+        const radius = budget / 3.1;
+        const a1 = (bearingOut + loopSide * 38 + 360) % 360;
+        const a2 = (bearingOut + loopSide * 105 + 360) % 360;
+        const a3 = (bearingOut + loopSide * 172 + 360) % 360;
+
+        const wp1 = destinationPoint(state.lat, state.lon, radius * 0.85, a1);
+        const wp2 = destinationPoint(state.lat, state.lon, radius, a2);
+        const wp3 = destinationPoint(state.lat, state.lon, radius * 0.78, a3);
+
+        return [
+          [state.lat, state.lon],
+          wp1,
+          wp2,
+          wp3,
+          [state.lat, state.lon]
+        ];
+      }
+
+      async function buildCandidateRoutes() {
+        state.calcCount += 1;
+        const startDec = parseStartHourDecimal();
+        const speedKmh = Math.max(8, state.avgSpeed);
+        const durationEstH = state.targetKm / speedKmh;
+        const returnWind = getWindAtHour(startDec + durationEstH * 0.65);
+        const blowsToReturn = returnWind.blowsTo;
+        const isMtb = state.mode === 'MTB';
+        const isCircular = state.routeType !== 'I/V';
+        const baseKm = Math.max(15, state.targetKm);
+
+        const terrainShift = state.terrain === 'LLANO' ? 35 : (state.terrain === 'CON SUBIDAS' ? -40 : 0);
+        const cycleShift = ((state.calcCount - 1) * 55) % 360;
+
+        const b1 = (blowsToReturn + 175 + terrainShift + cycleShift) % 360;
+        const b2 = (blowsToReturn + 135 + terrainShift + cycleShift + 28) % 360;
+        const b3 = (blowsToReturn + 215 + terrainShift + cycleShift - 25) % 360;
+
+        const rawPresets = [
+          { tag: 'A', targetDist: baseKm, bearingOut: b1 },
+          { tag: 'B', targetDist: baseKm + 5, bearingOut: b2 },
+          { tag: 'C', targetDist: Math.max(10, baseKm - 5), bearingOut: b3 }
+        ];
+
+        const results = [];
+
+        for (let idx = 0; idx < rawPresets.length; idx++) {
+          const p = rawPresets[idx];
+          const approxRadius = (p.targetDist / 1.34) / 3.1;
+
+          // Elegir entre giro horario (+1) o antihorario (-1) según cuál dé más viento a favor en la vuelta
+          const cwScore = scoreReturnTailwind(state.lat, state.lon, p.bearingOut, 1, approxRadius, startDec, speedKmh);
+          const ccwScore = scoreReturnTailwind(state.lat, state.lon, p.bearingOut, -1, approxRadius, startDec, speedKmh);
+          const bestLoopSide = cwScore >= ccwScore ? 1 : -1;
+          const dirLabel = bestLoopSide === 1 ? 'Sentido horario ↻ (vuelta a favor)' : 'Sentido antihorario ↺ (vuelta a favor)';
+
+          let waypoints = makeWaypointsForPreset(p.bearingOut, bestLoopSide, p.targetDist, isCircular);
+          let routed = await fetchRoutedWaypoints(waypoints);
+
+          // Si el trazado real por carretera difiere >6 km del objetivo, reajustamos el radio de waypoints (nunca recortamos en línea recta)
+          if (routed.isRealRoad) {
+            const actualKm = pathLengthKm(routed.coords);
+            if (actualKm > 1 && Math.abs(actualKm - p.targetDist) > 6) {
+              const corrFactor = Math.min(1.6, Math.max(0.6, p.targetDist / actualKm));
+              waypoints = makeWaypointsForPreset(p.bearingOut, bestLoopSide, p.targetDist * corrFactor, isCircular);
+              routed = await fetchRoutedWaypoints(waypoints);
+            }
+          }
+
+          const finalCoords = routed.coords;
+          const elevData = await fetchRealElevations(finalCoords);
+          const stats = analyzeRouteWindAndStats(finalCoords, elevData.altitudes);
+
+          const gainPerKm = stats.gainM / Math.max(1, stats.distanceKm);
+          let terrainScore = 0;
+          if (state.terrain === 'LLANO') terrainScore = Math.max(0, 25 - gainPerKm * 1.5);
+          else if (state.terrain === 'CON SUBIDAS') terrainScore = Math.min(25, gainPerKm * 1.4);
+          else terrainScore = 15;
+
+          const diffFromTarget = Math.abs(stats.distanceKm - state.targetKm);
+          const distancePenalty = diffFromTarget * 3.0;
+
+          results.push({
+            id: idx,
+            name: isCircular
+              ? `${isMtb ? 'Pistas' : 'Ruta'} ${p.tag} · ${dirLabel}`
+              : `${isMtb ? 'Pistas ida/vuelta' : 'Ida y vuelta'} ${p.tag} · #${state.calcCount}`,
+            mode: state.mode,
+            routeType: state.routeType,
+            terrain: state.terrain,
+            loopSide: bestLoopSide,
+            dirLabel,
+            distanceKm: stats.distanceKm,
+            gainM: stats.gainM,
+            tailwindPct: stats.tailwindPct,
+            crosswindPct: stats.crosswindPct,
+            headwindPct: stats.headwindPct,
+            maxWindGustOnRoute: stats.maxWindGustOnRoute,
+            isRealRoad: routed.isRealRoad,
+            isRealElev: elevData.isRealElev,
+            score: stats.tailwindPct + terrainScore - distancePenalty,
+            roadNote: routed.isRealRoad
+              ? (isMtb ? 'Trazado continuo por caminos y senderos' : 'Trazado continuo por carreteras')
+              : 'Trazado aproximado (sin conexión al servidor de rutas)',
+            coords: finalCoords,
+            altitudes: elevData.altitudes,
+            cumKm: stats.cumKm
+          });
+        }
+
+        results.sort((a, b) => b.score - a.score);
+        return results;
+      }
+
+      function renderRoutesList() {
+        const container = document.getElementById('routes-list-container');
+        container.innerHTML = '';
+        document.getElementById('list-summary').textContent =
+          `${state.mode} · ${state.routeType} · ${state.terrain} · Objetivo ${state.targetKm} km (±5 km)`;
+
+        state.candidates.forEach((r, idx) => {
+          const card = document.createElement('div');
+          card.className = 'route-card' + (idx === state.previewIdx ? ' previewing' : '');
+          card.innerHTML = `
+            <div class="route-top">
+              <div class="route-title">${idx === 0 ? '★ ' : ''}${r.name}</div>
+              <span class="pill">💨 ${r.tailwindPct}% favor</span>
+            </div>
+            <div class="strava-metrics">
+              <div class="metric-item">
+                <span class="metric-lbl">Distancia</span>
+                <span class="metric-val">${r.distanceKm} km</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-lbl">Desnivel +</span>
+                <span class="metric-val">${r.gainM} m</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-lbl">Tiempo est.</span>
+                <span class="metric-val">${(r.distanceKm / state.avgSpeed).toFixed(1)} h</span>
+              </div>
+            </div>
+            <div class="wind-breakdown">
+              <span>↗ Favor: ${r.tailwindPct}%</span>
+              <span>·</span>
+              <span>↔ Lateral: ${r.crosswindPct}%</span>
+              <span>·</span>
+              <span>↙ Contra: ${r.headwindPct}%</span>
+            </div>
+            <div class="small-note" style="margin-top:0;margin-bottom:10px;">${r.roadNote}</div>
+            <div class="route-actions">
+              <button type="button" class="btn btn-outline" data-action="preview" data-idx="${idx}">
+                Previsualizar
+              </button>
+              <button type="button" class="btn btn-primary" style="padding:10px 12px;font-size:0.8rem;" data-action="select" data-idx="${idx}">
+                Seleccionar
+              </button>
+            </div>
+          `;
+          container.appendChild(card);
+        });
+
+        container.querySelectorAll('button[data-action="preview"]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.previewIdx = Number(btn.dataset.idx);
+            renderRoutesList();
+            drawPreviewRoute();
+          });
+        });
+
+        container.querySelectorAll('button[data-action="select"]').forEach(btn => {
+          btn.addEventListener('click', () => { selectRoute(Number(btn.dataset.idx)); });
+        });
+      }
+
+      function renderThinWindArrowsOnLayer(route, targetLayer) {
+        if (!targetLayer || !route || !route.coords || route.coords.length < 4) return;
+        targetLayer.clearLayers();
+
+        const startDec = parseStartHourDecimal();
+        const speedKmh = Math.max(8, state.avgSpeed);
+        const numArrows = 9;
+        const totalPts = route.coords.length;
+
+        // Flechas finas de dirección hacia donde sopla el viento
+        for (let a = 1; a <= numArrows; a++) {
+          const idx = Math.min(totalPts - 1, Math.floor((a / (numArrows + 1)) * totalPts));
+          const [lat, lon] = route.coords[idx];
+          const kmHere = route.cumKm[idx] || 0;
+          const windHere = getWindAtHour(startDec + (kmHere / speedKmh));
+          const rotDeg = Math.round(windHere.blowsTo);
+
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="thin-wind-arrow" style="transform:rotate(${rotDeg}deg);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="21" x2="12" y2="3"/>
+                <polyline points="7 8 12 3 17 8"/>
+              </svg>
+            </div>`,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          L.marker([lat, lon], { icon, interactive: false }).addTo(targetLayer);
+        }
+
+        // Si es circular, marcar claramente el sentido de salida favorable para la vuelta
+        if (route.routeType !== 'I/V') {
+          const outIdx = Math.min(totalPts - 2, Math.max(1, Math.floor(totalPts * 0.08)));
+          const [sLat, sLon] = route.coords[0];
+          const [oLat, oLon] = route.coords[outIdx];
+          const outDeg = Math.round(bearingDeg(sLat, sLon, oLat, oLon));
+
+          const startDirIcon = L.divIcon({
+            className: '',
+            html: `<div style="display:flex;align-items:center;gap:3px;background:#ffffff;border:2px solid #16a34a;color:#15803d;border-radius:999px;padding:2px 6px;font-size:10px;font-weight:900;box-shadow:0 2px 6px rgba(0,0,0,0.22);white-space:nowrap;">
+              <span style="display:inline-flex;transform:rotate(${outDeg}deg);">➤</span>
+              <span>SALIDA</span>
+            </div>`,
+            iconSize: [68, 22],
+            iconAnchor: [34, 11]
+          });
+          L.marker([oLat, oLon], { icon: startDirIcon, interactive: false }).addTo(targetLayer);
+        }
+      }
+
+      function drawElevationCanvas(canvasId, cumKm, altitudes, statsElId) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(250, Math.floor(rect.width || 350));
+        const h = 160;
+        canvas.width = w;
+        canvas.height = h;
+
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+
+        const minAlt = Math.min(...altitudes);
+        const maxAlt = Math.max(...altitudes);
+        const spanAlt = Math.max(20, maxAlt - minAlt);
+        const maxKm = Math.max(1, cumKm[cumKm.length - 1] || 1);
+
+        if (statsElId) {
+          document.getElementById(statsElId).textContent = `${minAlt}–${maxAlt} m`;
+        }
+
+        const padL = 38, padR = 12, padT = 14, padB = 24;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        ctx.strokeStyle = '#ececf1';
+        ctx.lineWidth = 1;
+        ctx.fillStyle = '#6d6d78';
+        ctx.font = '700 10px -apple-system, sans-serif';
+
+        for (let i = 0; i <= 3; i++) {
+          const val = Math.round(minAlt + (spanAlt * i) / 3);
+          const y = padT + plotH - (i / 3) * plotH;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+          ctx.fillText(`${val}m`, 3, y + 3);
+        }
+
+        for (let j = 0; j <= 4; j++) {
+          const kmVal = ((maxKm * j) / 4).toFixed(0);
+          const x = padL + (j / 4) * plotW;
+          ctx.fillText(`${kmVal}k`, Math.max(padL, x - 10), h - 6);
+        }
+
+        ctx.beginPath();
+        cumKm.forEach((km, i) => {
+          const x = padL + (km / maxKm) * plotW;
+          const y = padT + plotH - ((altitudes[i] - minAlt) / spanAlt) * plotH;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = '#fc4c02';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        ctx.lineTo(padL + plotW, padT + plotH);
+        ctx.lineTo(padL, padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(252, 76, 2, 0.14)';
+        ctx.fill();
+      }
+
+      function drawPreviewRoute() {
+        const r = state.candidates[state.previewIdx];
+        if (!r) return;
+        if (mapPreview && layerPreviewRoute) {
+          layerPreviewRoute.clearLayers();
+          const poly = L.polyline(r.coords, { color: '#fc4c02', weight: 4 }).addTo(layerPreviewRoute);
+          L.circleMarker(r.coords[0], { radius: 6, color: '#ffffff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).addTo(layerPreviewRoute);
+          renderThinWindArrowsOnLayer(r, layerPreviewWind);
+          mapPreview.fitBounds(poly.getBounds(), { padding: [18, 18] });
+        }
+        drawElevationCanvas('canvas-preview', r.cumKm, r.altitudes, 'preview-elev-stats');
+      }
+
+      function selectRoute(idx) {
+        const r = state.candidates[idx];
+        if (!r) return;
+        state.selectedRoute = r;
+
+        const typeLabel = r.routeType === 'I/V' ? 'I/V' : 'CIRCULAR';
+        document.getElementById('selected-kicker').textContent = `${r.mode} · ${r.terrain} · ${r.tailwindPct}% VIENTO FAVORABLE`;
+        document.getElementById('selected-title').textContent = `${typeLabel} · ${r.distanceKm} km (+${r.gainM} m)`;
+
+        const startDec = parseStartHourDecimal();
+        const durationH = r.distanceKm / Math.max(8, state.avgSpeed);
+        const endDec = startDec + durationH;
+        document.getElementById('selected-subtitle').textContent =
+          `Salida ${state.startTime} · Duración ~${durationH.toFixed(1)} h · Llegada ~${formatHoursToClock(endDec)}`;
+
+        renderAlerts(endDec, r);
+        showView('view-selected');
+      }
+
+      function renderAlerts(endDec, route) {
+        const box = document.getElementById('selected-alerts');
+        box.innerHTML = '';
+        const alerts = [];
+        const maxGust = route ? route.maxWindGustOnRoute : state.forecast.windGusts;
+
+        if (maxGust >= 35 || state.forecast.windSpeed >= 25) {
+          alerts.push({ cls: 'alert-danger', txt: `💨 Rachas máximas previstas de ${maxGust} km/h durante el recorrido. Precaución en zonas abiertas.` });
+        } else if (maxGust >= 22) {
+          alerts.push({ cls: 'alert-warn', txt: `🍃 Viento moderado (rachas hasta ${maxGust} km/h). ${route.tailwindPct}% del trazado con viento a favor.` });
+        } else {
+          alerts.push({ cls: 'alert-ok', txt: `✅ Viento suave (${state.forecast.windSpeed} km/h, ${route.tailwindPct}% a favor). Condiciones óptimas.` });
+        }
+
+        if (state.forecast.rainProb >= 40 || state.forecast.precipitation > 0) {
+          alerts.push({ cls: 'alert-warn', txt: `🌧️ Probabilidad de lluvia ${state.forecast.rainProb}%. Lleva chubasquero.` });
+        }
+
+        if (endDec > state.forecast.sunsetHour) {
+          alerts.push({ cls: 'alert-danger', txt: `🌇 Llegada ~${formatHoursToClock(endDec)} (anochece ~${formatHoursToClock(state.forecast.sunsetHour)}). Imprescindible llevar luces.` });
+        } else if (endDec > state.forecast.sunsetHour - 0.75) {
+          alerts.push({ cls: 'alert-warn', txt: `💡 Margen justo de luz (llegada ~${formatHoursToClock(endDec)}). Lleva luces.` });
+        } else {
+          alerts.push({ cls: 'alert-ok', txt: `☀️ Luz diurna suficiente (llegada ~${formatHoursToClock(endDec)}).` });
+        }
+
+        alerts.forEach(a => {
+          const div = document.createElement('div');
+          div.className = `alert-item ${a.cls}`;
+          div.textContent = a.txt;
+          box.appendChild(div);
+        });
+      }
+
+      function drawSelectedRoute() {
+        const r = state.selectedRoute;
+        if (!r) return;
+        if (mapSelected && layerSelectedRoute && layerSelectedWind) {
+          layerSelectedRoute.clearLayers();
+          const poly = L.polyline(r.coords, { color: '#fc4c02', weight: 4.5 }).addTo(layerSelectedRoute);
+          L.circleMarker(r.coords[0], { radius: 7, color: '#ffffff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 })
+            .bindPopup('Salida / Meta')
+            .addTo(layerSelectedRoute);
+
+          renderThinWindArrowsOnLayer(r, layerSelectedWind);
+          mapSelected.fitBounds(poly.getBounds(), { padding: [20, 20] });
+        }
+        drawElevationCanvas('canvas-selected', r.cumKm, r.altitudes, 'selected-elev-summary');
+      }
+
+      function generateAndDownloadGpx() {
+        const r = state.selectedRoute;
+        if (!r) return;
+
+        const typeLabel = r.routeType === 'I/V' ? 'IV' : 'CIRCULAR';
+        const safeName = `${r.mode}_${typeLabel}_${Math.round(r.distanceKm)}Km`;
+        const nowIso = new Date().toISOString();
+
+        const turnIdx1 = Math.max(1, Math.floor(r.coords.length * 0.25));
+        const turnIdx2 = Math.max(turnIdx1 + 1, Math.floor(r.coords.length * 0.5));
+        const turnIdx3 = Math.max(turnIdx2 + 1, Math.floor(r.coords.length * 0.75));
+
+        const waypoints = [
+          { lat: r.coords[0][0], lon: r.coords[0][1], ele: r.altitudes[0], name: 'SALIDA', desc: 'Inicio de ruta' },
+          { lat: r.coords[turnIdx1][0], lon: r.coords[turnIdx1][1], ele: r.altitudes[turnIdx1], name: 'PUNTO 25%', desc: 'Primer cuarto de ruta' },
+          { lat: r.coords[turnIdx2][0], lon: r.coords[turnIdx2][1], ele: r.altitudes[turnIdx2], name: 'MITAD / VUELTA', desc: 'Tramo de regreso con viento favorable' },
+          { lat: r.coords[turnIdx3][0], lon: r.coords[turnIdx3][1], ele: r.altitudes[turnIdx3], name: 'PUNTO 75%', desc: `Viento ${state.forecast.windSpeed} km/h, rachas ${r.maxWindGustOnRoute} km/h` }
+        ];
+
+        const wptXml = waypoints.map(w => `
+  <wpt lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">
+    <ele>${w.ele}</ele>
+    <name>${w.name}</name>
+    <cmt>${w.desc}</cmt>
+    <desc>${w.desc}</desc>
+  </wpt>`).join('');
+
+        const trkptXml = r.coords.map((pt, i) => `
+      <trkpt lat="${pt[0].toFixed(6)}" lon="${pt[1].toFixed(6)}">
+        <ele>${r.altitudes[i] ?? 0}</ele>
+      </trkpt>`).join('');
+
+        const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="VientoRuta" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${safeName}</name>
+    <time>${nowIso}</time>
+  </metadata>${wptXml}
+  <trk>
+    <name>${r.mode} - ${typeLabel} - ${r.distanceKm} Km</name>
+    <trkseg>${trkptXml}
+    </trkseg>
+  </trk>
+</gpx>`;
+
+        const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeName}.gpx`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      }
+
+      function bindSegmented(groupId, onSelect) {
+        const group = document.getElementById(groupId);
+        if (!group) return;
+        group.querySelectorAll('.seg-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            group.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            onSelect(btn.dataset.val);
+          });
+        });
+      }
+
+      function bindEvents() {
+        document.getElementById('sel-day').addEventListener('change', e => {
+          state.dayOffset = Number(e.target.value);
+          fetchWindForecast();
+        });
+
+        document.getElementById('sel-time').addEventListener('change', e => {
+          state.startTime = e.target.value || '08:30';
+          fetchWindForecast();
+        });
+
+        document.getElementById('sel-speed').addEventListener('change', e => {
+          state.avgSpeed = Math.max(5, Number(e.target.value) || 20);
+        });
+
+        const sliderKm = document.getElementById('slider-km');
+        const sliderKmVal = document.getElementById('slider-km-val');
+        const syncKm = () => {
+          state.targetKm = Number(sliderKm.value) || 55;
+          sliderKmVal.textContent = `${state.targetKm} km`;
+        };
+        sliderKm.addEventListener('input', syncKm);
+        sliderKm.addEventListener('change', syncKm);
+
+        document.getElementById('btn-use-location').addEventListener('click', detectLocationWithFallback);
+
+        bindSegmented('group-mode', val => {
+          state.mode = val;
+          document.getElementById('mode-hint').textContent = val === 'MTB'
+            ? 'MTB: prioriza pistas y caminos sin asfaltar (enlaces por asfalto si es necesario).'
+            : 'Carretera: vías asfaltadas secundarias evitando principales.';
+        });
+
+        bindSegmented('group-type', val => { state.routeType = val; });
+        bindSegmented('group-terrain', val => { state.terrain = val; });
+
+        const btnCalc = document.getElementById('btn-calc-routes');
+        const statusEl = document.getElementById('calc-status');
+        btnCalc.addEventListener('click', async () => {
+          syncKm();
+          btnCalc.disabled = true;
+          statusEl.textContent = 'Trazando rutas ajustadas a tus kilómetros...';
+          try {
+            state.candidates = await buildCandidateRoutes();
+            state.previewIdx = 0;
+            renderRoutesList();
+            showView('view-list');
+          } finally {
+            btnCalc.disabled = false;
+            statusEl.textContent = '';
+          }
+        });
+
+        document.getElementById('btn-back-config').addEventListener('click', () => {
+          state.candidates = [];
+          state.selectedRoute = null;
+          document.getElementById('routes-list-container').innerHTML = '';
+          showView('view-config');
+        });
+        document.getElementById('btn-change-route').addEventListener('click', () => showView('view-list'));
+        document.getElementById('btn-generate-gpx').addEventListener('click', generateAndDownloadGpx);
+      }
+
+      populateDaySelect();
+      bindEvents();
+      initMaps();
+      fetchWindForecast();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', startApp);
+    } else {
+      startApp();
+    }
+  </script>
+</body>
+</html>
