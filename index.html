@@ -553,7 +553,7 @@
           </div>
           <p class="small-note" id="list-summary" style="margin-top:0;margin-bottom:8px;font-weight:700;"></p>
           <div id="map-preview" class="map-box" style="margin-bottom:8px;"></div>
-          <p class="small-note" style="margin-top:0;margin-bottom:10px;">Flechas finas: dirección hacia donde empuja el viento en cada tramo.</p>
+          <p class="small-note" style="margin-top:0;margin-bottom:10px;">Flechas negras sobre el trazado: sentido de marcha (ida y vuelta).</p>
           <div class="card-title" style="font-size:0.71rem;margin-bottom:6px;">
             <span>Perfil de elevación real</span>
             <span id="preview-elev-stats" style="color:var(--strava);font-weight:800;"></span>
@@ -584,7 +584,7 @@
             <span>Trazado y flechas de viento</span>
           </div>
           <div id="map-selected" class="map-box"></div>
-          <p class="small-note">Las flechas finas muestran la dirección del viento en la hora estimada de paso.</p>
+          <p class="small-note">Las flechas negras sobre la ruta indican el sentido de avance desde la salida.</p>
         </div>
 
         <div class="card">
@@ -1140,9 +1140,11 @@
         const terrainShift = state.terrain === 'LLANO' ? 35 : (state.terrain === 'CON SUBIDAS' ? -40 : 0);
         const cycleShift = ((state.calcCount - 1) * 55) % 360;
 
-        const b1 = (blowsToReturn + 175 + terrainShift + cycleShift) % 360;
-        const b2 = (blowsToReturn + 135 + terrainShift + cycleShift + 28) % 360;
-        const b3 = (blowsToReturn + 215 + terrainShift + cycleShift - 25) % 360;
+        // En IDA Y VUELTA: la ida va hacia donde sopla el viento o cruzada, y la VUELTA viene empujada por el viento (hacia blowsToReturn)
+        const bearingAwayFromWind = (blowsToReturn + 180) % 360;
+        const b1 = (bearingAwayFromWind + terrainShift + cycleShift) % 360;
+        const b2 = (bearingAwayFromWind + 32 + terrainShift + cycleShift) % 360;
+        const b3 = (bearingAwayFromWind - 32 + terrainShift + cycleShift) % 360;
 
         const rawPresets = [
           { tag: 'A', targetDist: baseKm, bearingOut: b1 },
@@ -1156,11 +1158,13 @@
           const p = rawPresets[idx];
           const approxRadius = (p.targetDist / 1.34) / 3.1;
 
-          // Elegir entre giro horario (+1) o antihorario (-1) según cuál dé más viento a favor en la vuelta
+          // Elegir giro horario (+1) o antihorario (-1) maximizando el viento a favor en la segunda mitad (regreso)
           const cwScore = scoreReturnTailwind(state.lat, state.lon, p.bearingOut, 1, approxRadius, startDec, speedKmh);
           const ccwScore = scoreReturnTailwind(state.lat, state.lon, p.bearingOut, -1, approxRadius, startDec, speedKmh);
           const bestLoopSide = cwScore >= ccwScore ? 1 : -1;
-          const dirLabel = bestLoopSide === 1 ? 'Sentido horario ↻ (vuelta a favor)' : 'Sentido antihorario ↺ (vuelta a favor)';
+          const dirLabel = isCircular
+            ? (bestLoopSide === 1 ? 'Sentido horario ↻ (vuelta a favor)' : 'Sentido antihorario ↺ (vuelta a favor)')
+            : 'Ida con viento en contra · vuelta a favor';
 
           let waypoints = makeWaypointsForPreset(p.bearingOut, bestLoopSide, p.targetDist, isCircular);
           let routed = await fetchRoutedWaypoints(waypoints);
@@ -1185,14 +1189,30 @@
           else if (state.terrain === 'CON SUBIDAS') terrainScore = Math.min(25, gainPerKm * 1.4);
           else terrainScore = 15;
 
+          // Calcular porcentaje de viento a favor específicamente en la segunda mitad del recorrido (regreso a casa)
+          const halfIdx = Math.max(1, Math.floor(finalCoords.length * 0.5));
+          let returnFavKm = 0;
+          let returnTotalKm = 0;
+          for (let k = halfIdx + 1; k < finalCoords.length; k++) {
+            const dSeg = haversineKm(finalCoords[k - 1][0], finalCoords[k - 1][1], finalCoords[k][0], finalCoords[k][1]);
+            returnTotalKm += dSeg;
+            if (dSeg > 0.002) {
+              const brngSeg = bearingDeg(finalCoords[k - 1][0], finalCoords[k - 1][1], finalCoords[k][0], finalCoords[k][1]);
+              const hrSeg = startDec + ((stats.cumKm[k] || 0) / speedKmh);
+              const wSeg = getWindAtHour(hrSeg);
+              if (Math.cos(((brngSeg - wSeg.blowsTo) * Math.PI) / 180) >= 0.25) {
+                returnFavKm += dSeg;
+              }
+            }
+          }
+          const returnTailwindPct = returnTotalKm > 0.1 ? Math.round((returnFavKm / returnTotalKm) * 100) : stats.tailwindPct;
+
           const diffFromTarget = Math.abs(stats.distanceKm - state.targetKm);
           const distancePenalty = diffFromTarget * 3.0;
 
           results.push({
             id: idx,
-            name: isCircular
-              ? `${isMtb ? 'Pistas' : 'Ruta'} ${p.tag} · ${dirLabel}`
-              : `${isMtb ? 'Pistas ida/vuelta' : 'Ida y vuelta'} ${p.tag} · #${state.calcCount}`,
+            name: `${isMtb ? 'Pistas' : 'Ruta'} ${p.tag} · ${dirLabel}`,
             mode: state.mode,
             routeType: state.routeType,
             terrain: state.terrain,
@@ -1201,12 +1221,13 @@
             distanceKm: stats.distanceKm,
             gainM: stats.gainM,
             tailwindPct: stats.tailwindPct,
+            returnTailwindPct,
             crosswindPct: stats.crosswindPct,
             headwindPct: stats.headwindPct,
             maxWindGustOnRoute: stats.maxWindGustOnRoute,
             isRealRoad: routed.isRealRoad,
             isRealElev: elevData.isRealElev,
-            score: stats.tailwindPct + terrainScore - distancePenalty,
+            score: returnTailwindPct * 1.4 + stats.tailwindPct * 0.5 + terrainScore - distancePenalty,
             roadNote: routed.isRealRoad
               ? (isMtb ? 'Trazado continuo por caminos y senderos' : 'Trazado continuo por carreteras')
               : 'Trazado aproximado (sin conexión al servidor de rutas)',
@@ -1249,9 +1270,9 @@
               </div>
             </div>
             <div class="wind-breakdown">
-              <span>↗ Favor: ${r.tailwindPct}%</span>
+              <span>🏁 Vuelta a favor: ${r.returnTailwindPct}%</span>
               <span>·</span>
-              <span>↔ Lateral: ${r.crosswindPct}%</span>
+              <span>↗ Total favor: ${r.tailwindPct}%</span>
               <span>·</span>
               <span>↙ Contra: ${r.headwindPct}%</span>
             </div>
@@ -1285,51 +1306,47 @@
         if (!targetLayer || !route || !route.coords || route.coords.length < 4) return;
         targetLayer.clearLayers();
 
-        const startDec = parseStartHourDecimal();
-        const speedKmh = Math.max(8, state.avgSpeed);
-        const numArrows = 9;
         const totalPts = route.coords.length;
+        const numArrows = 10;
 
-        // Flechas finas de dirección hacia donde sopla el viento
+        // Flechas negras sobre la línea indicando el SENTIDO DE MARCHA (ida y vuelta, o bucle circular)
         for (let a = 1; a <= numArrows; a++) {
-          const idx = Math.min(totalPts - 1, Math.floor((a / (numArrows + 1)) * totalPts));
-          const [lat, lon] = route.coords[idx];
-          const kmHere = route.cumKm[idx] || 0;
-          const windHere = getWindAtHour(startDec + (kmHere / speedKmh));
-          const rotDeg = Math.round(windHere.blowsTo);
+          const idx = Math.min(totalPts - 2, Math.max(1, Math.floor((a / (numArrows + 1)) * (totalPts - 1))));
+          const nextIdx = Math.min(totalPts - 1, idx + 1);
+          const [lat1, lon1] = route.coords[idx];
+          const [lat2, lon2] = route.coords[nextIdx];
+          const dirDeg = Math.round(bearingDeg(lat1, lon1, lat2, lon2));
 
           const icon = L.divIcon({
             className: '',
-            html: `<div class="thin-wind-arrow" style="transform:rotate(${rotDeg}deg);">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="21" x2="12" y2="3"/>
-                <polyline points="7 8 12 3 17 8"/>
+            html: `<div class="thin-wind-arrow" style="transform:rotate(${dirDeg}deg);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <polyline points="6 10 12 4 18 10"/>
               </svg>
             </div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
           });
-          L.marker([lat, lon], { icon, interactive: false }).addTo(targetLayer);
+          L.marker([lat1, lon1], { icon, interactive: false }).addTo(targetLayer);
         }
 
-        // Si es circular, marcar claramente el sentido de salida favorable para la vuelta
-        if (route.routeType !== 'I/V') {
-          const outIdx = Math.min(totalPts - 2, Math.max(1, Math.floor(totalPts * 0.08)));
-          const [sLat, sLon] = route.coords[0];
-          const [oLat, oLon] = route.coords[outIdx];
-          const outDeg = Math.round(bearingDeg(sLat, sLon, oLat, oLon));
+        // Indicador de SALIDA en el primer tramo de marcha
+        const outIdx = Math.min(totalPts - 2, Math.max(1, Math.floor(totalPts * 0.06)));
+        const [sLat, sLon] = route.coords[0];
+        const [oLat, oLon] = route.coords[outIdx];
+        const outDeg = Math.round(bearingDeg(sLat, sLon, oLat, oLon));
 
-          const startDirIcon = L.divIcon({
-            className: '',
-            html: `<div style="display:flex;align-items:center;gap:3px;background:#ffffff;border:2px solid #16a34a;color:#15803d;border-radius:999px;padding:2px 6px;font-size:10px;font-weight:900;box-shadow:0 2px 6px rgba(0,0,0,0.22);white-space:nowrap;">
-              <span style="display:inline-flex;transform:rotate(${outDeg}deg);">➤</span>
-              <span>SALIDA</span>
-            </div>`,
-            iconSize: [68, 22],
-            iconAnchor: [34, 11]
-          });
-          L.marker([oLat, oLon], { icon: startDirIcon, interactive: false }).addTo(targetLayer);
-        }
+        const startDirIcon = L.divIcon({
+          className: '',
+          html: `<div style="display:flex;align-items:center;gap:3px;background:#ffffff;border:2px solid #16a34a;color:#15803d;border-radius:999px;padding:2px 6px;font-size:10px;font-weight:900;box-shadow:0 2px 6px rgba(0,0,0,0.22);white-space:nowrap;">
+            <span style="display:inline-flex;transform:rotate(${outDeg}deg);">➤</span>
+            <span>SALIDA</span>
+          </div>`,
+          iconSize: [68, 22],
+          iconAnchor: [34, 11]
+        });
+        L.marker([oLat, oLon], { icon: startDirIcon, interactive: false }).addTo(targetLayer);
       }
 
       function drawElevationCanvas(canvasId, cumKm, altitudes, statsElId) {
