@@ -993,9 +993,61 @@
         return favScore;
       }
 
+      // Verifica vía Overpass si el trazado pasa por caminos/pistas sin asfaltar o peatonales en modo CARRETERA
+      async function hasUnpavedOrPathSegments(coords) {
+        if (!coords || coords.length < 2) return false;
+        const sampleStep = Math.max(1, Math.floor(coords.length / 28));
+        const pts = [];
+        for (let i = 0; i < coords.length; i += sampleStep) pts.push(coords[i]);
+        if (pts[pts.length - 1] !== coords[coords.length - 1]) pts.push(coords[coords.length - 1]);
+
+        let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (const [lat, lon] of pts) {
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lon < minLon) minLon = lon;
+          if (lon > maxLon) maxLon = lon;
+        }
+        const pad = 0.015;
+        const bbox = `${(minLat - pad).toFixed(4)},${(minLon - pad).toFixed(4)},${(maxLat + pad).toFixed(4)},${(maxLon + pad).toFixed(4)}`;
+
+        // Consultamos vías no aptas o pistas/caminos de tierra/senderos dentro del entorno de la ruta
+        const query = `[out:json][timeout:6];(way["highway"~"track|path|footway|cycleway|bridleway|steps|service"](${bbox});way["surface"~"unpaved|gravel|dirt|ground|sand|mud|compacted|fine_gravel|pebblestone"](${bbox}););out geom 80;`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          const res = await fetch('https://overpass-api.de/api/interpreter', {
+            method: 'POST',
+            body: query,
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) return false;
+          const data = await res.json();
+          const badWays = (data.elements || []).filter(el => el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length > 1);
+          if (badWays.length === 0) return false;
+
+          // Comprobar si algún punto muestreado de la ruta cae muy cerca (< 28 m) de un camino/pista/sin asfaltar
+          for (const [rLat, rLon] of pts) {
+            for (const w of badWays) {
+              for (let g = 0; g < w.geometry.length; g += 2) {
+                const pt = w.geometry[g];
+                const dKm = haversineKm(rLat, rLon, pt.lat, pt.lon);
+                if (dKm < 0.028) return true;
+              }
+            }
+          }
+          return false;
+        } catch (e) {
+          clearTimeout(timer);
+          return false;
+        }
+      }
+
       async function fetchRoutedWaypoints(waypointsLatLon) {
         const coordsStr = waypointsLatLon.map(p => `${p[1].toFixed(5)},${p[0].toFixed(5)}`).join(';');
-        const profile = state.mode === 'MTB' ? 'foot' : 'bike';
+        const isRoad = state.mode !== 'MTB';
+        const profile = isRoad ? 'driving' : 'foot';
         const url = `https://router.project-osrm.org/route/v1/${profile}/${coordsStr}?overview=full&geometries=geojson`;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 6500);
@@ -1006,10 +1058,11 @@
           const data = await res.json();
           if (!data.routes || !data.routes[0] || !data.routes[0].geometry) throw new Error('Sin ruta');
           const geom = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
-          return { coords: geom, isRealRoad: true };
+          const hitsUnpaved = isRoad ? await hasUnpavedOrPathSegments(geom) : false;
+          return { coords: geom, isRealRoad: true, hitsUnpaved };
         } catch (err) {
           clearTimeout(timer);
-          return { coords: waypointsLatLon, isRealRoad: false };
+          return { coords: waypointsLatLon, isRealRoad: false, hitsUnpaved: false };
         }
       }
 
@@ -1182,6 +1235,15 @@
           let waypoints = makeWaypointsForPreset(p.bearingOut, bestLoopSide, p.targetDist, isCircular);
           let routed = await fetchRoutedWaypoints(waypoints);
 
+          // Si en modo CARRETERA pasa por caminos/pistas sin asfaltar, probamos un ángulo alternativo para buscar asfalto limpio
+          if (routed.isRealRoad && !isMtb && routed.hitsUnpaved) {
+            const altWaypoints = makeWaypointsForPreset((p.bearingOut + 42) % 360, -bestLoopSide, p.targetDist, isCircular);
+            const altRouted = await fetchRoutedWaypoints(altWaypoints);
+            if (altRouted.isRealRoad && !altRouted.hitsUnpaved) {
+              routed = altRouted;
+            }
+          }
+
           // Si el trazado real por carretera difiere >6 km del objetivo, reajustamos el radio de waypoints (nunca recortamos en línea recta)
           if (routed.isRealRoad) {
             const actualKm = pathLengthKm(routed.coords);
@@ -1242,7 +1304,11 @@
             isRealElev: elevData.isRealElev,
             score: returnTailwindPct * 1.4 + stats.tailwindPct * 0.5 + terrainScore - distancePenalty,
             roadNote: routed.isRealRoad
-              ? (isMtb ? 'Trazado continuo por caminos y senderos' : 'Trazado continuo por carreteras')
+              ? (isMtb
+                  ? 'Trazado continuo por caminos y senderos'
+                  : (routed.hitsUnpaved
+                      ? 'Carretera (revisa posible tramo de enlace)'
+                      : 'Trazado por vías asfaltadas verificadas'))
               : 'Trazado aproximado (sin conexión al servidor de rutas)',
             coords: finalCoords,
             altitudes: elevData.altitudes,
